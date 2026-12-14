@@ -7,19 +7,22 @@ on:
 
 jobs:
   build:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show toolchain
+      - name: Toolchain
         run: |
+          echo "=== Xcode ==="
           xcodebuild -version
           xcode-select -p
+          echo "=== 已安装的 Xcode ==="
+          ls -1 /Applications | grep -i xcode || true
 
-      - name: Build hotd0g (unsigned)
+      - name: Build (unsigned)
         working-directory: poc
         run: |
-          set -x
+          set -o pipefail
           xcodebuild \
             -project hotd0g.xcodeproj \
             -scheme hotd0g \
@@ -30,21 +33,37 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             DEVELOPMENT_TEAM="" \
-            build
+            build 2>&1 | tail -n 120
 
-      - name: Package into .ipa
+      - name: Locate .app
+        id: find
         run: |
-          APP=$(find poc/build/Build/Products -name "hotd0g.app" -maxdepth 3 | head -n 1)
-          echo "app = $APP"
-          mkdir -p out/Payload
+          APP=$(find poc/build/Build/Products -name "*.app" -maxdepth 3 -type d | head -n 1)
+          if [ -z "$APP" ]; then
+            echo "没找到 .app，列出产物树："
+            find poc/build -maxdepth 5 -type d | head -n 60
+            exit 1
+          fi
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
+          echo "找到: $APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" || true
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist" || true
+
+      - name: Package IPA
+        run: |
+          set -e
+          APP="${{ steps.find.outputs.app }}"
+          rm -rf out && mkdir -p out/Payload
           cp -R "$APP" out/Payload/
           cd out
           zip -qry hotd0g-unsigned.ipa Payload
           ls -lh hotd0g-unsigned.ipa
-          unzip -l hotd0g-unsigned.ipa | head -n 20
+          echo "=== IPA 内容 ==="
+          unzip -l hotd0g-unsigned.ipa | head -n 30
 
       - uses: actions/upload-artifact@v4
         with:
           name: hotd0g-unsigned-ipa
           path: out/hotd0g-unsigned.ipa
           if-no-files-found: error
+          retention-days: 14
