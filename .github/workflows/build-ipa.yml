@@ -114,6 +114,17 @@ jobs:
           zip -qry hotd0g-unsigned.ipa Payload
           ls -lh hotd0g-unsigned.ipa
 
+      - name: Publish IPA into repo
+        if: success()
+        run: |
+          cp out/hotd0g-unsigned.ipa ./hotd0g-unsigned.ipa
+          ls -lh hotd0g-unsigned.ipa
+          git config user.name "ci-bot"
+          git config user.email "ci-bot@users.noreply.github.com"
+          git add -f hotd0g-unsigned.ipa
+          git commit -m "ci: publish unsigned ipa [skip ci]" || echo "nothing to commit"
+          git push || echo "push failed"
+
       - uses: actions/upload-artifact@v4
         if: success()
         with:
