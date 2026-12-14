@@ -13,11 +13,41 @@ jobs:
 
       - name: Toolchain
         run: |
-          echo "=== Xcode ==="
-          xcodebuild -version
-          xcode-select -p
           echo "=== 已安装的 Xcode ==="
-          ls -1 /Applications | grep -i xcode || true
+          ls -1 /Applications | grep -i '^Xcode' || echo "(none)"
+          echo "=== 当前选择 ==="
+          xcode-select -p || true
+          xcodebuild -version || true
+
+      - name: Select newest Xcode
+        run: |
+          set -e
+          XC=$(ls -d /Applications/Xcode*.app 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$XC" ]; then echo "没有找到 Xcode"; exit 1; fi
+          echo "选择: $XC"
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+
+      - name: Probe project (readable?)
+        id: probe
+        working-directory: poc
+        run: |
+          echo "=== 工程对象版本 ==="
+          grep -E 'objectVersion|preferredProjectObjectVersion|LastUpgradeCheck' hotd0g.xcodeproj/project.pbxproj || true
+          echo ""
+          echo "=== 尝试读取工程 ==="
+          if xcodebuild -list -project hotd0g.xcodeproj 2>&1 | tee /tmp/list.log; then
+            echo "readable=true" >> "$GITHUB_OUTPUT"
+            echo "工程可读"
+          else
+            echo "readable=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::工程读不了，尝试降级 objectVersion"
+            cp hotd0g.xcodeproj/project.pbxproj /tmp/pbxproj.bak
+            sed -i '' -E 's/objectVersion = [0-9]+;/objectVersion = 77;/' hotd0g.xcodeproj/project.pbxproj
+            sed -i '' '/preferredProjectObjectVersion/d' hotd0g.xcodeproj/project.pbxproj
+            echo "=== 降级后重试 ==="
+            xcodebuild -list -project hotd0g.xcodeproj
+          fi
 
       - name: Build (unsigned)
         working-directory: poc
@@ -33,14 +63,23 @@ jobs:
             CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
             DEVELOPMENT_TEAM="" \
-            build 2>&1 | tail -n 120
+            build 2>&1 | tee /tmp/build.log | tail -n 150
+
+      - name: Show build log on failure
+        if: failure()
+        run: |
+          echo "===== 构建失败，最后 200 行 ====="
+          tail -n 200 /tmp/build.log || true
+          echo "===== 工程内 Xcode 版本痕迹 ====="
+          grep -E 'objectVersion|LastUpgradeCheck' poc/hotd0g.xcodeproj/project.pbxproj || true
 
       - name: Locate .app
+        if: success()
         id: find
         run: |
           APP=$(find poc/build/Build/Products -name "*.app" -maxdepth 3 -type d | head -n 1)
           if [ -z "$APP" ]; then
-            echo "没找到 .app，列出产物树："
+            echo "没找到 .app"
             find poc/build -maxdepth 5 -type d | head -n 60
             exit 1
           fi
@@ -50,6 +89,7 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" "$APP/Info.plist" || true
 
       - name: Package IPA
+        if: success()
         run: |
           set -e
           APP="${{ steps.find.outputs.app }}"
@@ -58,10 +98,9 @@ jobs:
           cd out
           zip -qry hotd0g-unsigned.ipa Payload
           ls -lh hotd0g-unsigned.ipa
-          echo "=== IPA 内容 ==="
-          unzip -l hotd0g-unsigned.ipa | head -n 30
 
       - uses: actions/upload-artifact@v4
+        if: success()
         with:
           name: hotd0g-unsigned-ipa
           path: out/hotd0g-unsigned.ipa
