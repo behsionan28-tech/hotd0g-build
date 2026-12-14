@@ -31,26 +31,15 @@ jobs:
           sudo xcode-select -s "$XC/Contents/Developer"
           xcodebuild -version
 
-      - name: Probe project (readable?)
-        id: probe
+      - name: Probe project
         working-directory: poc
         run: |
+          set -o pipefail
           echo "=== 工程对象版本 ==="
           grep -E 'objectVersion|preferredProjectObjectVersion|LastUpgradeCheck' hotd0g.xcodeproj/project.pbxproj || true
           echo ""
-          echo "=== 尝试读取工程 ==="
-          if xcodebuild -list -project hotd0g.xcodeproj 2>&1 | tee /tmp/list.log; then
-            echo "readable=true" >> "$GITHUB_OUTPUT"
-            echo "工程可读"
-          else
-            echo "readable=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::工程读不了，尝试降级 objectVersion"
-            cp hotd0g.xcodeproj/project.pbxproj /tmp/pbxproj.bak
-            sed -i '' -E 's/objectVersion = [0-9]+;/objectVersion = 77;/' hotd0g.xcodeproj/project.pbxproj
-            sed -i '' '/preferredProjectObjectVersion/d' hotd0g.xcodeproj/project.pbxproj
-            echo "=== 降级后重试 ==="
-            xcodebuild -list -project hotd0g.xcodeproj
-          fi
+          echo "=== xcodebuild -list ==="
+          xcodebuild -list -project hotd0g.xcodeproj
 
       - name: Build (unsigned)
         working-directory: poc
