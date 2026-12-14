@@ -1,0 +1,50 @@
+name: build-ipa
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, master]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          xcode-select -p
+
+      - name: Build hotd0g (unsigned)
+        working-directory: poc
+        run: |
+          set -x
+          xcodebuild \
+            -project hotd0g.xcodeproj \
+            -scheme hotd0g \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package into .ipa
+        run: |
+          APP=$(find poc/build/Build/Products -name "hotd0g.app" -maxdepth 3 | head -n 1)
+          echo "app = $APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry hotd0g-unsigned.ipa Payload
+          ls -lh hotd0g-unsigned.ipa
+          unzip -l hotd0g-unsigned.ipa | head -n 20
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hotd0g-unsigned-ipa
+          path: out/hotd0g-unsigned.ipa
+          if-no-files-found: error
